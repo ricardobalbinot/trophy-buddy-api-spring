@@ -14,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
@@ -29,7 +30,8 @@ class PublicGameIntegrationTests {
 	private MockMvc mvc;
 
 	@Test
-	void anonymousCatalogProvidesArtworkAndWithholdsSpoilerText() throws Exception {
+	@WithMockUser
+	void authenticatedCatalogProvidesArtworkAndWithholdsSpoilerText() throws Exception {
 		String database = jdbc.sql("SELECT current_database()").query(String.class).single();
 		if (!database.endsWith("_spring_test")) {
 			throw new IllegalStateException("Write verification requires a dedicated _spring_test database");
@@ -109,7 +111,9 @@ class PublicGameIntegrationTests {
 			.andExpect(jsonPath("$.name").value("Secret Title"))
 			.andExpect(jsonPath("$.imageUrl").value("https://example.com/secret.png"));
 		mvc.perform(get("/api/v1/games/missing")).andExpect(status().isNotFound());
-		mvc.perform(get("/api/v1/library")).andExpect(status().isUnauthorized());
+		mvc.perform(get("/api/v1/library").with(
+				org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous()))
+			.andExpect(status().isUnauthorized());
 	}
 
 }

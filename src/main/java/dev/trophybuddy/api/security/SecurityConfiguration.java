@@ -46,10 +46,10 @@ class SecurityConfiguration {
 			.requestCache(config -> config.disable())
 			.sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(config -> config
-				.requestMatchers("/healthz", "/readyz", "/actuator/health", "/api/v1/catalog", "/docs", "/openapi.json",
+				.requestMatchers("/healthz", "/readyz", "/actuator/health", "/docs", "/openapi.json",
 						"/openapi.json/**", "/swagger-ui/**")
 				.permitAll()
-				.requestMatchers(HttpMethod.GET, "/api/v1/games", "/api/v1/games/**")
+				.requestMatchers(HttpMethod.GET, "/api/v1/profiles/*")
 				.permitAll()
 				.anyRequest()
 				.authenticated())
@@ -81,7 +81,7 @@ class SecurityConfiguration {
 		@Override
 		protected boolean shouldNotFilter(HttpServletRequest request) {
 			String path = request.getRequestURI().substring(request.getContextPath().length());
-			return !path.equals("/api/v1/library") && !path.startsWith("/api/v1/library/");
+			return !path.startsWith("/api/v1/");
 		}
 
 		@Override

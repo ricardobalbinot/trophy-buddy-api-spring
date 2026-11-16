@@ -5,6 +5,8 @@ import dev.trophybuddy.api.support.ApiFailure;
 import dev.trophybuddy.api.support.OperationLeases;
 import java.security.SecureRandom;
 import java.time.OffsetDateTime;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -13,6 +15,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class PsnConnections {
+
+	private static final Set<String> RESERVED_SLUGS = Set.of("api", "games", "library", "profile", "terms", "policy",
+			"trophies", "images", "login", "welcome");
 
 	private final JdbcClient jdbc;
 
@@ -40,13 +45,13 @@ public class PsnConnections {
 	public record Link(String accountId, String onlineId, OffsetDateTime verifiedAt) {
 	}
 
-	record Account(String displayName, Link psn, Pending pending) {
+	record Account(String displayName, Link psn, Pending pending, String publicSlug) {
 	}
 
 	Account account(String uid) {
 		return jdbc.sql("""
 				SELECT u.display_name, l.account_id, coalesce(p.online_id, l.online_id) AS linked_online_id,
-				       l.verified_at, c.online_id, c.code, c.expires_at
+				       l.verified_at, l.public_slug, c.online_id, c.code, c.expires_at
 				FROM users u
 				LEFT JOIN psn_connections l ON l.uid = u.uid
 				LEFT JOIN psn_profiles p ON p.account_id = l.account_id
@@ -59,8 +64,43 @@ public class PsnConnections {
 					: new Link(row.getString("account_id"), row.getString("linked_online_id"), verifiedAt);
 			var pending = expiresAt == null ? null
 					: new Pending(row.getString("online_id"), row.getString("code"), expiresAt);
-			return new Account(row.getString("display_name"), link, pending);
-		}).optional().orElse(new Account(null, null, null));
+			return new Account(row.getString("display_name"), link, pending, row.getString("public_slug"));
+		}).optional().orElse(new Account(null, null, null, null));
+	}
+
+	/**
+	 * Publish only a verified, synchronized library and keep the share URL stable until
+	 * withdrawn.
+	 */
+	Account setPublicProfile(String uid, boolean published) {
+		try {
+			return transactions.execute(status -> {
+				lockUser(uid);
+				var current = account(uid);
+				if (published && current.publicSlug() == null) {
+					String slug = requireLink(uid).onlineId().toLowerCase(Locale.ROOT);
+					if (RESERVED_SLUGS.contains(slug) || !slug.matches("[a-z][a-z0-9_-]{2,15}")) {
+						throw new ApiFailure("public_profile_address_unavailable", 409);
+					}
+					int updated = jdbc.sql("""
+							UPDATE psn_connections c SET public_slug = :slug WHERE c.uid = :uid
+							AND EXISTS (SELECT 1 FROM libraries l WHERE (l.uid, l.account_id) = (c.uid, c.account_id))
+							""").param("slug", slug).param("uid", uid).update();
+					if (updated == 0) {
+						throw new ApiFailure("public_profile_sync_required", 409);
+					}
+				}
+				else if (!published && current.publicSlug() != null) {
+					jdbc.sql("UPDATE psn_connections SET public_slug = NULL WHERE uid = :uid")
+						.param("uid", uid)
+						.update();
+				}
+				return account(uid);
+			});
+		}
+		catch (DuplicateKeyException collision) {
+			throw new ApiFailure("public_profile_address_unavailable", 409);
+		}
 	}
 
 	Account rename(String uid, String name) {

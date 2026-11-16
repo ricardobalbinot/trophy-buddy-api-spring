@@ -26,7 +26,8 @@ class HealthController {
 				    CROSS JOIN (SELECT main_story_hours FROM public_game_editions) editions
 				    CROSS JOIN public_guide_revisions
 				    CROSS JOIN (SELECT image_url FROM trophy_groups) group_artwork
-				    CROSS JOIN psn_connections CROSS JOIN psn_connection_challenges
+				    CROSS JOIN (SELECT public_slug FROM psn_connections) connections
+				    CROSS JOIN psn_connection_challenges
 				    CROSS JOIN (SELECT global_earned_rate FROM trophies) trophy_rates LIMIT 0
 				""").query(Integer.class).list();
 		return Map.of("status", "ready");

@@ -108,6 +108,29 @@ class MigrationIntegrationTests {
 				.andExpect(jsonPath("$.pending").value(org.hamcrest.Matchers.nullValue()));
 			mvc.perform(get("/api/v1/library").with(user(uid)))
 				.andExpect(jsonPath("$.snapshot.profile.accountId").value(account));
+			mvc.perform(get("/api/v1/profiles/publicplayer")).andExpect(status().isNotFound());
+			mvc.perform(post("/api/v1/account/psn/public-profile").with(user(uid))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"published\":true}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.publicSlug").value("publicplayer"));
+			mvc.perform(get("/api/v1/profiles/PublicPlayer"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.onlineId").value("PublicPlayer"))
+				.andExpect(jsonPath("$.accountId").doesNotExist())
+				.andExpect(jsonPath("$.syncedAt").doesNotExist())
+				.andExpect(jsonPath("$.games").isArray());
+			mvc.perform(post("/api/v1/account/psn/public-profile").with(user(uid))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"published\":false}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.publicSlug").isEmpty());
+			mvc.perform(get("/api/v1/profiles/publicplayer")).andExpect(status().isNotFound());
+			mvc.perform(get("/api/v1/library").with(user(uid)))
+				.andExpect(jsonPath("$.snapshot.profile.accountId").value(account));
+			mvc.perform(post("/api/v1/account/psn/public-profile").with(user(uid))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"published\":true}")).andExpect(status().isOk());
 			mvc.perform(post("/api/v1/account/display-name").with(user(uid))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"displayName\":\"  New name  \"}")).andExpect(jsonPath("$.displayName").value("New name"));
@@ -116,6 +139,7 @@ class MigrationIntegrationTests {
 				.andExpect(jsonPath("$.psn").value(org.hamcrest.Matchers.nullValue()));
 			mvc.perform(get("/api/v1/library").with(user(uid)))
 				.andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()));
+			mvc.perform(get("/api/v1/profiles/publicplayer")).andExpect(status().isNotFound());
 		}
 		finally {
 			jdbc.sql("DELETE FROM users WHERE uid = :uid").param("uid", uid).update();

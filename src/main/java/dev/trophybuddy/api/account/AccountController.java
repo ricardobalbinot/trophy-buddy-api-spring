@@ -51,6 +51,17 @@ class AccountController {
 		return connections.unlink(principal.getName());
 	}
 
+	@PostMapping("/psn/public-profile")
+	PsnConnections.Account publicProfile(Principal principal, @RequestBody PublicProfile body) {
+		if (body.published() == null) {
+			throw new ApiFailure("invalid_request", 422);
+		}
+		return connections.setPublicProfile(principal.getName(), body.published());
+	}
+
+	record PublicProfile(Boolean published) {
+	}
+
 	record DisplayName(String displayName) {
 	}
 

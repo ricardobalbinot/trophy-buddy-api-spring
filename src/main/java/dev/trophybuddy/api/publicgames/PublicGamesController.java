@@ -1,7 +1,6 @@
 package dev.trophybuddy.api.publicgames;
 
 import dev.trophybuddy.api.support.ApiFailure;
-import java.time.Duration;
 import java.util.List;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -185,7 +184,7 @@ class PublicGamesController {
 			.optional()
 			.orElseThrow(PublicGamesController::missing);
 		return ResponseEntity.ok()
-			.cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePublic())
+			.cacheControl(CacheControl.noStore().cachePrivate())
 			.contentType(MediaType.IMAGE_PNG)
 			.body(artwork.preview(imageUrl));
 	}

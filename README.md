@@ -60,9 +60,11 @@ On Windows, use `.\mvnw.cmd spring-boot:run`. Open [Swagger UI](http://localhost
 | `POST /api/v1/account/psn/challenge` | Issue a 30-minute bio code for a public PSN Online ID |
 | `POST /api/v1/account/psn/verify` | Verify the code against the PSN bio and link the account |
 | `POST /api/v1/account/psn/unlink` | Disconnect the PSN account and remove its private library snapshot |
+| `POST /api/v1/account/psn/public-profile` | Publish or hide a verified and synchronized PSN profile |
+| `GET /api/v1/profiles/{handle}` | Read a published profile and its per-game progress without signing in |
 | `POST /api/v1/library/sync` | Import games for the signed-in user's verified PSN connection |
 | `POST /api/v1/library/games/{game_id}` | Read trophy progress, catalogue data, and available guides |
-| `GET /api/v1/catalog` | Look up public game metadata |
+| `GET /api/v1/catalog` | Look up game metadata with a Firebase ID token |
 | `GET /api/v1/games` | Browse published PlayStation editions by title, platform, and guide coverage |
 | `GET /api/v1/games/{slug}` | Read the trophy list and the published guide overview |
 
@@ -90,7 +92,7 @@ Use `bind` with `--service`, `--set-id`, `--entry-id`, and `--rationale`. Use `a
 
 [Guide evidence operations](docs/guide-evidence.md) covers importing source-attributed trophy conditions and applying the required database migration.
 
-## Public game catalogue
+## Game catalogue
 
 Apply the Flyway migrations before importing editions. The pilot manifest in `data/public-games-pilot.json` includes five editions, with alternative playthrough routes for Lies of P and Uncharted 4. With the API's database and PSN service credentials configured, run:
 

@@ -40,6 +40,16 @@ class LibraryRepository {
 
 	/** Read the profile and game rows from one committed PostgreSQL snapshot. */
 	LibrarySnapshot find(String uid, Order order, Direction direction) {
+		return find("l.uid", uid, order, direction);
+	}
+
+	LibrarySnapshot findPublished(String slug) {
+		return find("c.public_slug", slug, Order.last_played_at, Direction.desc);
+	}
+
+	// The lookup column is selected only by the two callers above, never by request
+	// input.
+	private LibrarySnapshot find(String lookupColumn, String identifier, Order order, Direction direction) {
 		String sql = """
 				SELECT l.synced_at, p.account_id, p.online_id, p.avatar_url,
 				       p.trophy_summary IS NOT NULL AS has_summary,
@@ -54,11 +64,11 @@ class LibraryRepository {
 				JOIN psn_connections c ON (c.uid, c.account_id) = (l.uid, l.account_id)
 				JOIN psn_profiles p ON p.account_id = l.account_id
 				LEFT JOIN library_games g ON g.uid = l.uid AND g.trophy_set_id <> ''
-				WHERE l.uid = :uid
+				WHERE %s = :identifier
 				ORDER BY %s %s NULLS LAST, g.game_id ASC
-				""".formatted(order.column, direction.name());
+				""".formatted(lookupColumn, order.column, direction.name());
 
-		return jdbc.sql(sql).param("uid", uid).query(this::extract).orElse(null);
+		return jdbc.sql(sql).param("identifier", identifier).query(this::extract).orElse(null);
 	}
 
 	private Optional<LibrarySnapshot> extract(ResultSet rows) throws SQLException {
