@@ -2,16 +2,16 @@ package dev.trophybuddy.api.library;
 
 import dev.trophybuddy.api.support.ApiFailure;
 import java.security.Principal;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import tools.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 @RestController
 @RequestMapping("/api/v1/library")
@@ -45,13 +45,8 @@ class LibraryController {
 	}
 
 	@PostMapping("/sync")
-	LibraryResponse synchronize(Principal principal, @RequestBody JsonNode body) {
-		String onlineId = body.path("onlineId").asText("");
-		if (!body.isObject() || body.size() != 1 || !body.path("onlineId").isString()
-				|| !onlineId.matches("[a-zA-Z][a-zA-Z0-9_-]{2,15}")) {
-			throw new ApiFailure("invalid_request", 422);
-		}
-		return new LibraryResponse(sync.synchronize(principal.getName(), onlineId));
+	LibraryResponse synchronize(Principal principal) {
+		return new LibraryResponse(sync.synchronize(principal.getName()));
 	}
 
 	@PostMapping("/games/{game_id}")

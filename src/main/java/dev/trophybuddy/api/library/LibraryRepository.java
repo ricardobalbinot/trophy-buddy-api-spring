@@ -51,6 +51,7 @@ class LibraryRepository {
 				       (p.trophy_summary->'earned_trophies'->>'platinum')::int AS platinum_count,
 				       g.*, ARRAY(SELECT jsonb_array_elements_text(g.title_ids)) AS title_id_array
 				FROM libraries l
+				JOIN psn_connections c ON (c.uid, c.account_id) = (l.uid, l.account_id)
 				JOIN psn_profiles p ON p.account_id = l.account_id
 				LEFT JOIN library_games g ON g.uid = l.uid AND g.trophy_set_id <> ''
 				WHERE l.uid = :uid

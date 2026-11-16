@@ -55,7 +55,12 @@ On Windows, use `.\mvnw.cmd spring-boot:run`. Open [Swagger UI](http://localhost
 | `GET /healthz` and `GET /readyz` | Check process health and PostgreSQL readiness |
 | `GET /api/v1/library` | Read the saved library |
 | `GET /api/v1/library/statistics` | Read library statistics |
-| `POST /api/v1/library/sync` | Import a public PSN profile by `onlineId` |
+| `GET /api/v1/account` | Read account settings, verified PSN connection and active challenge |
+| `POST /api/v1/account/display-name` | Update the signed-in user's display name |
+| `POST /api/v1/account/psn/challenge` | Issue a 30-minute bio code for a public PSN Online ID |
+| `POST /api/v1/account/psn/verify` | Verify the code against the PSN bio and link the account |
+| `POST /api/v1/account/psn/unlink` | Disconnect the PSN account and remove its private library snapshot |
+| `POST /api/v1/library/sync` | Import games for the signed-in user's verified PSN connection |
 | `POST /api/v1/library/games/{game_id}` | Read trophy progress, catalogue data, and available guides |
 | `GET /api/v1/catalog` | Look up public game metadata |
 | `GET /api/v1/games` | Browse published PlayStation editions by title, platform, and guide coverage |
@@ -70,7 +75,7 @@ Library routes require a Firebase ID token as a bearer credential. The API deriv
 ./mvnw verify
 ```
 
-Maven validates formatting and Checkstyle rules before compilation. GitHub Actions runs the same verification with PostgreSQL 17 and the Flyway baseline. To run the write integration test locally, set `TROPHY_VERIFY_WRITES=true` and `FLYWAY_ENABLED=true` against a dedicated database whose name ends in `_spring_test`. The test inserts fixture rows and simulates the PSN provider. For read compatibility with an existing local database, set `TROPHY_VERIFY_EXISTING_LIBRARY=true` with Flyway disabled and an imported library.
+Maven validates formatting and Checkstyle rules before compilation. GitHub Actions runs the same verification with PostgreSQL 17 and the Flyway baseline. To run the write integration test locally, set `TROPHY_VERIFY_WRITES=true` and `FLYWAY_ENABLED=true` against a dedicated database whose name ends in `_spring_test`. The test inserts fixture rows and simulates the PSN provider. For read compatibility with an existing local database, set `TROPHY_VERIFY_EXISTING_LIBRARY=true` against a migrated local database with a verified library.
 
 ## Guide administration
 

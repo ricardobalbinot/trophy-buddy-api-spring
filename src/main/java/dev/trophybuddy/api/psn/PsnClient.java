@@ -52,21 +52,30 @@ public class PsnClient {
 	public record Observations(List<Trophy> trophies, List<Group> groups) {
 	}
 
-	public LibrarySnapshot importLibrary(String onlineId) {
+	public record PublicProfile(String onlineId, String aboutMe) {
+	}
+
+	/** Read the current bio by Sony account ID using the existing service session. */
+	public PublicProfile publicProfile(String accountId) {
+		var profile = profile(sessions.get(), accountId);
+		return new PublicProfile(required(profile, "onlineId"), profile.path("aboutMe").asText(""));
+	}
+
+	public LibrarySnapshot importLibrary(String account) {
 		var token = sessions.get();
-		String account = resolveAccount(token, onlineId);
-		JsonNode profile = request(token, "userProfile/v1/internal/users/" + account + "/profiles", Map.of(), null);
-		if (!onlineId.equalsIgnoreCase(profile.path("onlineId").asText())) {
-			throw new ApiFailure("psn_profile_not_found", 404);
-		}
+		JsonNode profile = profile(token, account);
 		String trophyPath = "trophy/v1/users/" + account;
 		var titles = pages(token, trophyPath + "/trophyTitles", "trophyTitles", Map.of());
 		var played = pages(token, "gamelist/v2/users/" + account + "/titles", "titles", Map.of());
 		var links = titleLinks(token, trophyPath, played);
-		var identity = new LibrarySnapshot.Profile(account, profile.path("onlineId").asText(), avatar(profile),
+		var identity = new LibrarySnapshot.Profile(account, required(profile, "onlineId"), avatar(profile),
 				summary(token, trophyPath, account));
 
 		return new LibrarySnapshot(1, identity, timestamp(), mapLibrary(titles, played, links));
+	}
+
+	private JsonNode profile(PsnSession.Token token, String account) {
+		return request(token, "userProfile/v1/internal/users/" + account + "/profiles", Map.of(), null);
 	}
 
 	private String resolveAccount(PsnSession.Token token, String onlineId) {

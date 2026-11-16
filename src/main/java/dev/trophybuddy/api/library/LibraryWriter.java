@@ -1,5 +1,6 @@
 package dev.trophybuddy.api.library;
 
+import dev.trophybuddy.api.account.PsnConnections;
 import dev.trophybuddy.api.support.OperationLeases;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -15,17 +16,21 @@ class LibraryWriter {
 
 	private final ObjectMapper json;
 
-	LibraryWriter(JdbcClient jdbc, OperationLeases leases, ObjectMapper json) {
+	private final PsnConnections connections;
+
+	LibraryWriter(JdbcClient jdbc, OperationLeases leases, ObjectMapper json, PsnConnections connections) {
 		this.jdbc = jdbc;
 		this.leases = leases;
 		this.json = json;
+		this.connections = connections;
 	}
 
 	/** Publish a full generation and keep detail observations for retained game IDs. */
 	@Transactional
-	void publish(String uid, LibrarySnapshot snapshot, String operation) {
+	void publish(String uid, LibrarySnapshot snapshot, String operation, PsnConnections.Link link) {
 		String resource = "library:" + uid;
 		leases.fence(resource, operation);
+		connections.requireCurrentLink(uid, link);
 		var profile = snapshot.profile();
 		var summary = profile.trophySummary();
 		String profileSummary = null;
@@ -33,7 +38,6 @@ class LibraryWriter {
 			profileSummary = json.writeValueAsString(java.util.Map.of("level", summary.level(), "progress",
 					summary.progress(), "earned_trophies", summary.earnedTrophies()));
 		}
-		jdbc.sql("INSERT INTO users(uid) VALUES (:uid) ON CONFLICT DO NOTHING").param("uid", uid).update();
 		jdbc.sql("""
 				INSERT INTO psn_profiles(account_id, online_id, avatar_url, trophy_summary)
 				VALUES (:account, :onlineId, :avatar, CAST(:summary AS jsonb))

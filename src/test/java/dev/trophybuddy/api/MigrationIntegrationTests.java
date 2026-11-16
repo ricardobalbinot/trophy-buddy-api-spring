@@ -1,5 +1,7 @@
 package dev.trophybuddy.api;
 
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,11 +41,104 @@ class MigrationIntegrationTests {
 	private PsnClient psn;
 
 	@Test
-	void importsPublishesDetailsAndPreservesTheLastGoodSnapshot() throws Exception {
+	void requiresOwnershipAndRetainsTheCodeAcrossFailedAttempts() throws Exception {
+		requireTestDatabase();
+		mvc.perform(get("/readyz")).andExpect(status().isOk());
+		String uid = UUID.randomUUID().toString();
+		String account = "900" + Long.toUnsignedString(System.nanoTime());
+		jdbc.sql("INSERT INTO users(uid) VALUES (:uid)").param("uid", uid).update();
+		jdbc.sql("INSERT INTO psn_profiles(account_id, online_id) VALUES (:account, 'PublicPlayer')")
+			.param("account", account)
+			.update();
+		jdbc.sql("INSERT INTO libraries(uid, account_id, synced_at) VALUES (:uid, :account, :syncedAt)")
+			.param("uid", uid)
+			.param("account", account)
+			.param("syncedAt", PsnClient.timestamp())
+			.update();
+		try {
+			mvc.perform(get("/api/v1/library").with(user(uid)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()));
+			mvc.perform(post("/api/v1/library/sync").with(user(uid))).andExpect(status().isForbidden());
+			when(psn.resolvePublicAccount("PublicPlayer")).thenReturn(account);
+
+			mvc.perform(post("/api/v1/account/psn/challenge").with(user(uid))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"onlineId\":\"PublicPlayer\"}")).andExpect(status().isOk());
+			String code = jdbc.sql("SELECT code FROM psn_connection_challenges WHERE uid = :uid")
+				.param("uid", uid)
+				.query(String.class)
+				.single();
+			org.assertj.core.api.Assertions.assertThat(code).matches("BUDDY-[A-Z]{6}");
+			org.assertj.core.api.Assertions.assertThat(jdbc.sql("""
+					SELECT expires_at BETWEEN now() + interval '29 minutes' AND now() + interval '31 minutes'
+					FROM psn_connection_challenges WHERE uid = :uid
+					""").param("uid", uid).query(Boolean.class).single()).isTrue();
+			clearConnectionCooldown(uid);
+			when(psn.publicProfile(account)).thenReturn(new PsnClient.PublicProfile("PublicPlayer", "x" + code));
+			mvc.perform(post("/api/v1/account/psn/verify").with(user(uid)))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.error").value("psn_code_missing"));
+			mvc.perform(get("/api/v1/account").with(user(uid))).andExpect(jsonPath("$.pending.code").value(code));
+			mvc.perform(post("/api/v1/account/psn/verify").with(user("another-" + uid)))
+				.andExpect(status().isConflict());
+
+			clearConnectionCooldown(uid);
+			jdbc.sql("UPDATE psn_connection_challenges SET expires_at = now() - interval '1 second' WHERE uid = :uid")
+				.param("uid", uid)
+				.update();
+			mvc.perform(post("/api/v1/account/psn/verify").with(user(uid)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.error").value("psn_challenge_expired"));
+
+			clearConnectionCooldown(uid);
+			mvc.perform(post("/api/v1/account/psn/challenge").with(user(uid))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"onlineId\":\"PublicPlayer\"}")).andExpect(status().isOk());
+			String newCode = jdbc.sql("SELECT code FROM psn_connection_challenges WHERE uid = :uid")
+				.param("uid", uid)
+				.query(String.class)
+				.single();
+			when(psn.publicProfile(account))
+				.thenReturn(new PsnClient.PublicProfile("PublicPlayer", "Welcome (" + newCode + ")"));
+			clearConnectionCooldown(uid);
+			mvc.perform(post("/api/v1/account/psn/verify").with(user(uid)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.psn.onlineId").value("PublicPlayer"))
+				.andExpect(jsonPath("$.pending").value(org.hamcrest.Matchers.nullValue()));
+			mvc.perform(get("/api/v1/library").with(user(uid)))
+				.andExpect(jsonPath("$.snapshot.profile.accountId").value(account));
+			mvc.perform(post("/api/v1/account/display-name").with(user(uid))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"displayName\":\"  New name  \"}")).andExpect(jsonPath("$.displayName").value("New name"));
+			mvc.perform(post("/api/v1/account/psn/unlink").with(user(uid)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.psn").value(org.hamcrest.Matchers.nullValue()));
+			mvc.perform(get("/api/v1/library").with(user(uid)))
+				.andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()));
+		}
+		finally {
+			jdbc.sql("DELETE FROM users WHERE uid = :uid").param("uid", uid).update();
+			jdbc.sql("DELETE FROM psn_profiles WHERE account_id = :account").param("account", account).update();
+		}
+	}
+
+	private void requireTestDatabase() {
 		String database = jdbc.sql("SELECT current_database()").query(String.class).single();
 		if (!database.endsWith("_spring_test")) {
 			throw new IllegalStateException("Write verification requires a dedicated _spring_test database");
 		}
+	}
+
+	private void clearConnectionCooldown(String uid) {
+		jdbc.sql("UPDATE operation_leases SET retry_after = 0 WHERE resource = :resource")
+			.param("resource", "psn-link:" + uid)
+			.update();
+	}
+
+	@Test
+	void importsPublishesDetailsAndPreservesTheLastGoodSnapshot() throws Exception {
+		requireTestDatabase();
 
 		String uid = UUID.randomUUID().toString();
 		String account = String.valueOf(System.nanoTime()).replace("-", "");
@@ -56,16 +151,20 @@ class MigrationIntegrationTests {
 		var imported = new LibrarySnapshot(1, profile, syncedAt, List.of(game));
 		var trophy = new PsnClient.Trophy(0, "default", "Winner", "Finish the game", null, "platinum", false, true,
 				"2026-01-01T00:00:00Z", 10.5);
-		when(psn.importLibrary("PublicPlayer")).thenReturn(imported).thenThrow(new ApiFailure("incomplete_psn_page"));
+		jdbc.sql("INSERT INTO users(uid) VALUES (:uid)").param("uid", uid).update();
+		jdbc.sql("INSERT INTO psn_connections(uid, account_id, online_id) VALUES (:uid, :account, 'PublicPlayer')")
+			.param("uid", uid)
+			.param("account", account)
+			.update();
+		when(psn.importLibrary(account)).thenReturn(imported).thenThrow(new ApiFailure("incomplete_psn_page"));
 		when(psn.trophies(game, account)).thenReturn(new PsnClient.Observations(List.of(trophy),
 				List.of(new PsnClient.Group("default", "Base Game", "https://example.com/group.png"))));
 		seedGuide(game);
 
-		mvc.perform(post("/api/v1/library/sync").with(user(uid))
-			.contentType(MediaType.APPLICATION_JSON)
-			.content("{\"onlineId\":\"PublicPlayer\"}"))
+		mvc.perform(post("/api/v1/library/sync").with(user(uid)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.snapshot.syncedAt").value(syncedAt));
+		verify(psn, never()).publicProfile(account);
 		mvc.perform(post("/api/v1/library/sync").with(user(uid))
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"onlineId\":\"PublicPlayer\"}"))

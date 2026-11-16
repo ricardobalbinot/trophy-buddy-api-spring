@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import dev.trophybuddy.api.psn.PsnClient;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -35,6 +36,9 @@ class LivePsnMigrationTests {
 	@Autowired
 	private Environment environment;
 
+	@Autowired
+	private PsnClient psn;
+
 	@Test
 	void syncsAPublicProfileAndLoadsATrophyListThroughTheSpringRoutes() throws Exception {
 		String database = jdbc.sql("SELECT current_database()").query(String.class).single();
@@ -44,10 +48,14 @@ class LivePsnMigrationTests {
 		String uid = "spring-live-test-" + UUID.randomUUID();
 
 		try {
-			var result = mvc
-				.perform(post("/api/v1/library/sync").with(user(uid))
-					.contentType(MediaType.APPLICATION_JSON)
-					.content(json.createObjectNode().put("onlineId", target).toString()))
+			String account = psn.resolvePublicAccount(target);
+			jdbc.sql("INSERT INTO users(uid) VALUES (:uid)").param("uid", uid).update();
+			jdbc.sql("INSERT INTO psn_connections(uid, account_id, online_id) VALUES (:uid, :account, :target)")
+				.param("uid", uid)
+				.param("account", account)
+				.param("target", target)
+				.update();
+			var result = mvc.perform(post("/api/v1/library/sync").with(user(uid)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.snapshot.games").isNotEmpty())
 				.andReturn();

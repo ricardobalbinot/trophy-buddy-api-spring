@@ -62,7 +62,10 @@ class TrophyBuddyApiSpringApplicationTests {
 	@Test
 	@EnabledIfEnvironmentVariable(named = "TROPHY_VERIFY_EXISTING_LIBRARY", matches = "true")
 	void readsAnExistingPostgresLibraryWithoutExposingItToAnotherUid() throws Exception {
-		String uid = jdbc.sql("SELECT uid FROM libraries ORDER BY uid LIMIT 1").query(String.class).single();
+		String uid = jdbc.sql(
+				"SELECT l.uid FROM libraries l JOIN psn_connections c ON c.uid = l.uid AND c.account_id = l.account_id ORDER BY l.uid LIMIT 1")
+			.query(String.class)
+			.single();
 		int expectedCount = jdbc.sql("""
 				SELECT count(*) FROM library_games
 				WHERE uid = :uid AND trophy_set_id <> ''
