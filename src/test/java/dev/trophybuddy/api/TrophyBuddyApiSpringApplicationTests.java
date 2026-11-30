@@ -39,6 +39,8 @@ class TrophyBuddyApiSpringApplicationTests {
 		mvc.perform(get("/openapi.json"))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.paths['/api/v1/library/sync'].post").exists())
+			.andExpect(jsonPath("$.paths['/api/v1/account/psn/code'].post").exists())
+			.andExpect(jsonPath("$.paths['/api/v1/account/psn/challenge'].post").exists())
 			.andExpect(jsonPath("$.paths['/api/v1/library/games/{game_id}'].post").exists())
 			.andExpect(jsonPath("$.paths['/api/v1/catalog'].get").exists());
 	}

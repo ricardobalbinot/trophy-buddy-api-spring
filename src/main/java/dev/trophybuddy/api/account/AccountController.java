@@ -32,8 +32,9 @@ class AccountController {
 		return connections.rename(principal.getName(), name);
 	}
 
-	@PostMapping("/psn/challenge")
-	PsnConnections.Account challenge(Principal principal, @RequestBody OnlineId body) {
+	// Keep the previous path available while existing frontend sessions roll forward.
+	@PostMapping({ "/psn/code", "/psn/challenge" })
+	PsnConnections.Account generateCode(Principal principal, @RequestBody OnlineId body) {
 		String id = body.onlineId() == null ? "" : body.onlineId().strip();
 		if (!id.matches("[a-zA-Z][a-zA-Z0-9_-]{2,15}")) {
 			throw new ApiFailure("invalid_online_id", 422);

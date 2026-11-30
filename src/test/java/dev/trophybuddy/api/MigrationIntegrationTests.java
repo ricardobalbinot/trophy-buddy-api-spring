@@ -62,7 +62,7 @@ class MigrationIntegrationTests {
 			mvc.perform(post("/api/v1/library/sync").with(user(uid))).andExpect(status().isForbidden());
 			when(psn.resolvePublicAccount("PublicPlayer")).thenReturn(account);
 
-			mvc.perform(post("/api/v1/account/psn/challenge").with(user(uid))
+			mvc.perform(post("/api/v1/account/psn/code").with(user(uid))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"onlineId\":\"PublicPlayer\"}")).andExpect(status().isOk());
 			String code = jdbc.sql("SELECT code FROM psn_connection_challenges WHERE uid = :uid")
@@ -93,7 +93,7 @@ class MigrationIntegrationTests {
 				.andExpect(jsonPath("$.error").value("psn_challenge_expired"));
 
 			clearConnectionCooldown(uid);
-			mvc.perform(post("/api/v1/account/psn/challenge").with(user(uid))
+			mvc.perform(post("/api/v1/account/psn/code").with(user(uid))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"onlineId\":\"PublicPlayer\"}")).andExpect(status().isOk());
 			String newCode = jdbc.sql("SELECT code FROM psn_connection_challenges WHERE uid = :uid")
