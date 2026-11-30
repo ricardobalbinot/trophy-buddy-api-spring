@@ -55,9 +55,21 @@ public class PsnClient {
 	public record PublicProfile(String onlineId, String aboutMe) {
 	}
 
-	/** Read the current bio by Sony account ID using the existing service session. */
-	public PublicProfile publicProfile(String accountId) {
-		var profile = profile(sessions.get(), accountId);
+	/**
+	 * Read the verification bio directly from the legacy endpoint. Match both the stored
+	 * Sony account ID and Online ID before accepting its profile response.
+	 */
+	public PublicProfile publicProfile(String accountId, String onlineId) {
+		if (!onlineId.matches("[a-zA-Z][a-zA-Z0-9_-]{2,15}")) {
+			throw new ApiFailure(ERROR);
+		}
+		String url = "https://us-prof.np.community.playstation.net/userProfile/v1/users/" + onlineId + "/profile2?"
+				+ ProviderHttp.form(Map.of("fields", "onlineId,accountId,aboutMe"));
+		var profile = requestUrl(sessions.get(), url, null).path("profile");
+		if (!accountId.equals(profile.path("accountId").asText())
+				|| !onlineId.equalsIgnoreCase(profile.path("onlineId").asText())) {
+			throw new ApiFailure(ERROR);
+		}
 		return new PublicProfile(required(profile, "onlineId"), profile.path("aboutMe").asText(""));
 	}
 
@@ -297,6 +309,10 @@ public class PsnClient {
 
 	private JsonNode request(PsnSession.Token token, String path, Map<String, String> params, String body) {
 		String url = BASE + path + (params.isEmpty() ? "" : "?" + ProviderHttp.form(params));
+		return requestUrl(token, url, body);
+	}
+
+	private JsonNode requestUrl(PsnSession.Token token, String url, String body) {
 		var headers = Map.of("Authorization", "Bearer " + token.accessToken(), "Accept-Language", "pt-BR",
 				"Content-Type", "application/json");
 		var response = http.send(url, headers, body, 15, ERROR);

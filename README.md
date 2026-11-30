@@ -58,7 +58,7 @@ On Windows, use `.\mvnw.cmd spring-boot:run`. Open [Swagger UI](http://localhost
 | `GET /api/v1/account` | Read account settings, verified PSN connection and active challenge |
 | `POST /api/v1/account/display-name` | Update the signed-in user's display name |
 | `POST /api/v1/account/psn/challenge` | Issue a 30-minute bio code for a public PSN Online ID |
-| `POST /api/v1/account/psn/verify` | Verify the code against the PSN bio and link the account |
+| `POST /api/v1/account/psn/verify` | Compare the server-stored code with the PSN bio and link the account; no request body is required |
 | `POST /api/v1/account/psn/unlink` | Disconnect the PSN account and remove its private library snapshot |
 | `POST /api/v1/account/psn/public-profile` | Publish or hide a verified and synchronized PSN profile |
 | `GET /api/v1/profiles/{handle}` | Read a published profile and its per-game progress without signing in |
@@ -69,6 +69,8 @@ On Windows, use `.\mvnw.cmd spring-boot:run`. Open [Swagger UI](http://localhost
 | `GET /api/v1/games/{slug}` | Read the trophy list and the published guide overview |
 
 Library routes require a Firebase ID token as a bearer credential. The API derives the storage UID from the verified token.
+
+PSN verification reads the bio directly from the legacy profile endpoint through the service account, using the Online ID stored when the code was issued. It requires the returned Sony account ID to match the pending verification before using that bio. A renamed profile must generate a new code. The modern endpoint is still used for other profile reads but can return an empty bio for service accounts. The client never supplies the bio or the expected verification code.
 
 ## Checks
 

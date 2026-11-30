@@ -75,7 +75,8 @@ class MigrationIntegrationTests {
 					FROM psn_connection_challenges WHERE uid = :uid
 					""").param("uid", uid).query(Boolean.class).single()).isTrue();
 			clearConnectionCooldown(uid);
-			when(psn.publicProfile(account)).thenReturn(new PsnClient.PublicProfile("PublicPlayer", "x" + code));
+			when(psn.publicProfile(account, "PublicPlayer"))
+				.thenReturn(new PsnClient.PublicProfile("PublicPlayer", "x" + code));
 			mvc.perform(post("/api/v1/account/psn/verify").with(user(uid)))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.error").value("psn_code_missing"));
@@ -99,7 +100,7 @@ class MigrationIntegrationTests {
 				.param("uid", uid)
 				.query(String.class)
 				.single();
-			when(psn.publicProfile(account))
+			when(psn.publicProfile(account, "PublicPlayer"))
 				.thenReturn(new PsnClient.PublicProfile("PublicPlayer", "Welcome (" + newCode + ")"));
 			clearConnectionCooldown(uid);
 			mvc.perform(post("/api/v1/account/psn/verify").with(user(uid)))
@@ -188,7 +189,7 @@ class MigrationIntegrationTests {
 		mvc.perform(post("/api/v1/library/sync").with(user(uid)))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.snapshot.syncedAt").value(syncedAt));
-		verify(psn, never()).publicProfile(account);
+		verify(psn, never()).publicProfile(account, "PublicPlayer");
 		mvc.perform(post("/api/v1/library/sync").with(user(uid))
 			.contentType(MediaType.APPLICATION_JSON)
 			.content("{\"onlineId\":\"PublicPlayer\"}"))

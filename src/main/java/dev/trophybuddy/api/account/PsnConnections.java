@@ -36,7 +36,7 @@ public class PsnConnections {
 		this.transactions = transactions;
 	}
 
-	record Challenge(String accountId, String code) {
+	record Challenge(String accountId, String onlineId, String code) {
 	}
 
 	record Pending(String onlineId, String code, OffsetDateTime expiresAt) {
@@ -156,7 +156,7 @@ public class PsnConnections {
 		String resource = "psn-link:" + uid;
 		return leases.execute(resource, 60, 3, operation -> {
 			var challenge = activeChallenge(uid);
-			var profile = psn.publicProfile(challenge.accountId());
+			var profile = psn.publicProfile(challenge.accountId(), challenge.onlineId());
 			if (!containsCode(profile.aboutMe(), challenge.code())) {
 				throw new ApiFailure("psn_code_missing", 422);
 			}
@@ -226,11 +226,12 @@ public class PsnConnections {
 
 	private Challenge activeChallenge(String uid) {
 		return jdbc.sql("""
-				SELECT account_id, code FROM psn_connection_challenges
+				SELECT account_id, online_id, code FROM psn_connection_challenges
 				WHERE uid = :uid AND expires_at > clock_timestamp()
 				""")
 			.param("uid", uid)
-			.query((row, index) -> new Challenge(row.getString("account_id"), row.getString("code")))
+			.query((row, index) -> new Challenge(row.getString("account_id"), row.getString("online_id"),
+					row.getString("code")))
 			.optional()
 			.orElseThrow(() -> new ApiFailure("psn_challenge_expired", 409));
 	}
