@@ -45,62 +45,100 @@ public class PsnConnections {
 	public record Link(String accountId, String onlineId, OffsetDateTime verifiedAt) {
 	}
 
-	record Account(String displayName, Link psn, Pending pending, String publicSlug) {
+	public record Appearance(String profileId, String fullName, String avatarUrl, String bannerUrl) {
+	}
+
+	record Account(String displayName, Link psn, Pending pending, String publicSlug, Appearance appearance) {
 	}
 
 	Account account(String uid) {
-		return jdbc.sql("""
-				SELECT u.display_name, l.account_id, coalesce(p.online_id, l.online_id) AS linked_online_id,
-				       l.verified_at, l.public_slug, c.online_id, c.code, c.expires_at
-				FROM users u
-				LEFT JOIN psn_connections l ON l.uid = u.uid
-				LEFT JOIN psn_profiles p ON p.account_id = l.account_id
-				LEFT JOIN psn_connection_challenges c ON c.uid = u.uid AND c.expires_at > clock_timestamp()
-				WHERE u.uid = :uid
-				""").param("uid", uid).query((row, index) -> {
-			var verifiedAt = row.getObject("verified_at", OffsetDateTime.class);
-			var expiresAt = row.getObject("expires_at", OffsetDateTime.class);
-			var link = verifiedAt == null ? null
-					: new Link(row.getString("account_id"), row.getString("linked_online_id"), verifiedAt);
-			var pending = expiresAt == null ? null
-					: new Pending(row.getString("online_id"), row.getString("code"), expiresAt);
-			return new Account(row.getString("display_name"), link, pending, row.getString("public_slug"));
-		}).optional().orElse(new Account(null, null, null, null));
+		return jdbc
+			.sql("""
+					SELECT u.display_name, l.account_id, coalesce(p.online_id, l.online_id) AS linked_online_id,
+					       l.verified_at, l.public_slug, l.profile_id, l.public_full_name, l.avatar_override, l.banner_override,
+					       c.online_id, c.code, c.expires_at
+					FROM users u
+					LEFT JOIN psn_connections l ON l.uid = u.uid
+					LEFT JOIN psn_profiles p ON p.account_id = l.account_id
+					LEFT JOIN psn_connection_challenges c ON c.uid = u.uid AND c.expires_at > clock_timestamp()
+					WHERE u.uid = :uid
+					""")
+			.param("uid", uid)
+			.query((row, index) -> {
+				var verifiedAt = row.getObject("verified_at", OffsetDateTime.class);
+				var expiresAt = row.getObject("expires_at", OffsetDateTime.class);
+				var link = verifiedAt == null ? null
+						: new Link(row.getString("account_id"), row.getString("linked_online_id"), verifiedAt);
+				var pending = expiresAt == null ? null
+						: new Pending(row.getString("online_id"), row.getString("code"), expiresAt);
+				var appearance = new Appearance(row.getString("profile_id"), row.getString("public_full_name"),
+						row.getString("avatar_override"), row.getString("banner_override"));
+				return new Account(row.getString("display_name"), link, pending, row.getString("public_slug"),
+						appearance);
+			})
+			.optional()
+			.orElse(new Account(null, null, null, null, new Appearance(null, null, null, null)));
 	}
 
-	/**
-	 * Publish only a verified, synchronized library and keep the share URL stable until
-	 * withdrawn.
-	 */
-	Account setPublicProfile(String uid, boolean published) {
+	/** Persist public presentation only for the server-verified PSN connection. */
+	Account customize(String uid, Appearance appearance) {
+		String slug = appearance.profileId() == null ? "" : appearance.profileId().strip().toLowerCase(Locale.ROOT);
+		if (!slug.matches("[a-z][a-z0-9_-]{2,31}") || RESERVED_SLUGS.contains(slug)) {
+			throw new ApiFailure("public_profile_address_unavailable", 422);
+		}
+		String name = appearance.fullName() == null ? "" : appearance.fullName().strip();
+		if (name.length() > 100 || name.codePoints().anyMatch(Character::isISOControl)) {
+			throw new ApiFailure("invalid_display_name", 422);
+		}
+		String avatar = imageUrl(appearance.avatarUrl());
+		String banner = imageUrl(appearance.bannerUrl());
 		try {
 			return transactions.execute(status -> {
 				lockUser(uid);
-				var current = account(uid);
-				if (published && current.publicSlug() == null) {
-					String slug = requireLink(uid).onlineId().toLowerCase(Locale.ROOT);
-					if (RESERVED_SLUGS.contains(slug) || !slug.matches("[a-z][a-z0-9_-]{2,15}")) {
-						throw new ApiFailure("public_profile_address_unavailable", 409);
-					}
-					int updated = jdbc.sql("""
-							UPDATE psn_connections c SET public_slug = :slug WHERE c.uid = :uid
-							AND EXISTS (SELECT 1 FROM libraries l WHERE (l.uid, l.account_id) = (c.uid, c.account_id))
-							""").param("slug", slug).param("uid", uid).update();
-					if (updated == 0) {
-						throw new ApiFailure("public_profile_sync_required", 409);
-					}
+				requireLink(uid);
+				boolean taken = jdbc.sql("""
+						SELECT EXISTS(SELECT 1 FROM psn_connections
+						WHERE uid <> :uid AND (profile_id = :slug OR public_slug = :slug))
+						""").param("uid", uid).param("slug", slug).query(Boolean.class).single();
+				if (taken) {
+					throw new ApiFailure("public_profile_address_unavailable", 409);
 				}
-				else if (!published && current.publicSlug() != null) {
-					jdbc.sql("UPDATE psn_connections SET public_slug = NULL WHERE uid = :uid")
-						.param("uid", uid)
-						.update();
-				}
+				jdbc.sql("""
+						UPDATE psn_connections SET profile_id = :slug,
+						public_slug = :slug,
+						public_full_name = :name, avatar_override = :avatar, banner_override = :banner
+						WHERE uid = :uid
+						""")
+					.param("uid", uid)
+					.param("slug", slug)
+					.param("name", name)
+					.param("avatar", avatar)
+					.param("banner", banner)
+					.update();
 				return account(uid);
 			});
 		}
 		catch (DuplicateKeyException collision) {
 			throw new ApiFailure("public_profile_address_unavailable", 409);
 		}
+	}
+
+	private static String imageUrl(String input) {
+		String value = input == null ? "" : input.strip();
+		if (value.isEmpty()) {
+			return value;
+		}
+		try {
+			var uri = java.net.URI.create(value);
+			if (value.length() <= 2048 && "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+					&& uri.getUserInfo() == null) {
+				return value;
+			}
+		}
+		catch (IllegalArgumentException ignored) {
+			// Invalid URLs cannot be published as profile artwork.
+		}
+		throw new ApiFailure("invalid_profile_image", 422);
 	}
 
 	Account rename(String uid, String name) {
@@ -171,17 +209,7 @@ public class PsnConnections {
 				if (consumed != 1) {
 					throw new ApiFailure("psn_challenge_expired", 409);
 				}
-				int linked = jdbc.sql("""
-						INSERT INTO psn_connections(uid, account_id, online_id) VALUES (:uid, :account, :online)
-						ON CONFLICT(account_id) DO NOTHING
-						""")
-					.param("uid", uid)
-					.param("account", challenge.accountId())
-					.param("online", profile.onlineId())
-					.update();
-				if (linked != 1) {
-					throw new ApiFailure("psn_already_linked", 409);
-				}
+				connectPublicProfile(uid, challenge.accountId(), profile.onlineId());
 				jdbc.sql("DELETE FROM libraries WHERE uid = :uid AND account_id <> :account")
 					.param("uid", uid)
 					.param("account", challenge.accountId())
@@ -190,6 +218,40 @@ public class PsnConnections {
 				return account(uid);
 			});
 		});
+	}
+
+	/**
+	 * Allocate a public address on verification; route or address collisions never expose
+	 * internal IDs.
+	 */
+	private void connectPublicProfile(String uid, String accountId, String onlineId) {
+		String base = onlineId.toLowerCase(Locale.ROOT);
+		if (RESERVED_SLUGS.contains(base) || !base.matches("[a-z][a-z0-9_-]{2,31}")) {
+			base = "player";
+		}
+		for (int attempt = 0; attempt < 8; attempt++) {
+			String slug = attempt == 0 ? base
+					: base.substring(0, Math.min(base.length(), 25)) + "-" + randomLetters(6).toLowerCase(Locale.ROOT);
+			int linked = jdbc.sql("""
+					INSERT INTO psn_connections(uid, account_id, online_id, profile_id, public_slug)
+					VALUES (:uid, :account, :online, :slug, :slug) ON CONFLICT DO NOTHING
+					""")
+				.param("uid", uid)
+				.param("account", accountId)
+				.param("online", onlineId)
+				.param("slug", slug)
+				.update();
+			if (linked == 1) {
+				return;
+			}
+			if (jdbc.sql("SELECT EXISTS(SELECT 1 FROM psn_connections WHERE account_id = :account)")
+				.param("account", accountId)
+				.query(Boolean.class)
+				.single()) {
+				throw new ApiFailure("psn_already_linked", 409);
+			}
+		}
+		throw new ApiFailure("public_profile_address_unavailable", 409);
 	}
 
 	Account unlink(String uid) {
@@ -248,8 +310,12 @@ public class PsnConnections {
 	}
 
 	private String newCode() {
-		var code = new StringBuilder("BUDDY-");
-		for (int i = 0; i < 6; i++) {
+		return "BUDDY-" + randomLetters(6);
+	}
+
+	private String randomLetters(int length) {
+		var code = new StringBuilder(length);
+		for (int i = 0; i < length; i++) {
 			code.append((char) ('A' + random.nextInt(26)));
 		}
 		return code.toString();

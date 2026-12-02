@@ -41,6 +41,58 @@ class MigrationIntegrationTests {
 	private PsnClient psn;
 
 	@Test
+	void makesVerifiedProfilesPublicBeforeSynchronizationAndHandlesAddressCollisions() throws Exception {
+		requireTestDatabase();
+		String holder = UUID.randomUUID().toString();
+		jdbc.sql("INSERT INTO users(uid) VALUES (:uid)").param("uid", holder).update();
+		jdbc.sql(
+				"INSERT INTO psn_connections(uid, account_id, online_id, profile_id, public_slug) VALUES (:uid,:account,'OtherPlayer','reserved-player','reserved-player')")
+			.param("uid", holder)
+			.param("account", "900" + Long.toUnsignedString(System.nanoTime()))
+			.update();
+		try {
+			for (String onlineId : List.of("Reserved-Player", "games")) {
+				String uid = UUID.randomUUID().toString();
+				String account = "900" + Long.toUnsignedString(System.nanoTime());
+				try {
+					when(psn.resolvePublicAccount(onlineId)).thenReturn(account);
+					mvc.perform(post("/api/v1/account/psn/code").with(user(uid))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"onlineId\":\"" + onlineId + "\"}")).andExpect(status().isOk());
+					String code = jdbc.sql("SELECT code FROM psn_connection_challenges WHERE uid = :uid")
+						.param("uid", uid)
+						.query(String.class)
+						.single();
+					when(psn.publicProfile(account, onlineId)).thenReturn(new PsnClient.PublicProfile(onlineId, code));
+					clearConnectionCooldown(uid);
+					mvc.perform(post("/api/v1/account/psn/verify").with(user(uid))).andExpect(status().isOk());
+					String slug = jdbc.sql("SELECT public_slug FROM psn_connections WHERE uid = :uid")
+						.param("uid", uid)
+						.query(String.class)
+						.single();
+					org.assertj.core.api.Assertions.assertThat(slug)
+						.isNotEqualTo("games")
+						.isNotEqualTo("reserved-player");
+					mvc.perform(get("/api/v1/profiles/" + slug))
+						.andExpect(status().isOk())
+						.andExpect(jsonPath("$.onlineId").value(onlineId))
+						.andExpect(jsonPath("$.libraryReady").value(false))
+						.andExpect(jsonPath("$.games").isEmpty())
+						.andExpect(jsonPath("$.accountId").doesNotExist());
+					mvc.perform(post("/api/v1/account/psn/unlink").with(user(uid))).andExpect(status().isOk());
+					mvc.perform(get("/api/v1/profiles/" + slug)).andExpect(status().isNotFound());
+				}
+				finally {
+					jdbc.sql("DELETE FROM users WHERE uid = :uid").param("uid", uid).update();
+				}
+			}
+		}
+		finally {
+			jdbc.sql("DELETE FROM users WHERE uid = :uid").param("uid", holder).update();
+		}
+	}
+
+	@Test
 	void requiresOwnershipAndRetainsTheCodeAcrossFailedAttempts() throws Exception {
 		requireTestDatabase();
 		mvc.perform(get("/readyz")).andExpect(status().isOk());
@@ -106,32 +158,20 @@ class MigrationIntegrationTests {
 			mvc.perform(post("/api/v1/account/psn/verify").with(user(uid)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.psn.onlineId").value("PublicPlayer"))
+				.andExpect(jsonPath("$.publicSlug").isNotEmpty())
 				.andExpect(jsonPath("$.pending").value(org.hamcrest.Matchers.nullValue()));
 			mvc.perform(get("/api/v1/library").with(user(uid)))
 				.andExpect(jsonPath("$.snapshot.profile.accountId").value(account));
-			mvc.perform(get("/api/v1/profiles/publicplayer")).andExpect(status().isNotFound());
-			mvc.perform(post("/api/v1/account/psn/public-profile").with(user(uid))
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"published\":true}"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.publicSlug").value("publicplayer"));
-			mvc.perform(get("/api/v1/profiles/PublicPlayer"))
+			String publicSlug = jdbc.sql("SELECT public_slug FROM psn_connections WHERE uid = :uid")
+				.param("uid", uid)
+				.query(String.class)
+				.single();
+			mvc.perform(get("/api/v1/profiles/" + publicSlug.toUpperCase(java.util.Locale.ROOT)))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.onlineId").value("PublicPlayer"))
 				.andExpect(jsonPath("$.accountId").doesNotExist())
 				.andExpect(jsonPath("$.syncedAt").doesNotExist())
 				.andExpect(jsonPath("$.games").isArray());
-			mvc.perform(post("/api/v1/account/psn/public-profile").with(user(uid))
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"published\":false}"))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.publicSlug").isEmpty());
-			mvc.perform(get("/api/v1/profiles/publicplayer")).andExpect(status().isNotFound());
-			mvc.perform(get("/api/v1/library").with(user(uid)))
-				.andExpect(jsonPath("$.snapshot.profile.accountId").value(account));
-			mvc.perform(post("/api/v1/account/psn/public-profile").with(user(uid))
-				.contentType(MediaType.APPLICATION_JSON)
-				.content("{\"published\":true}")).andExpect(status().isOk());
 			mvc.perform(post("/api/v1/account/display-name").with(user(uid))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"displayName\":\"  New name  \"}")).andExpect(jsonPath("$.displayName").value("New name"));
@@ -140,7 +180,7 @@ class MigrationIntegrationTests {
 				.andExpect(jsonPath("$.psn").value(org.hamcrest.Matchers.nullValue()));
 			mvc.perform(get("/api/v1/library").with(user(uid)))
 				.andExpect(jsonPath("$.snapshot").value(org.hamcrest.Matchers.nullValue()));
-			mvc.perform(get("/api/v1/profiles/publicplayer")).andExpect(status().isNotFound());
+			mvc.perform(get("/api/v1/profiles/" + publicSlug)).andExpect(status().isNotFound());
 		}
 		finally {
 			jdbc.sql("DELETE FROM users WHERE uid = :uid").param("uid", uid).update();

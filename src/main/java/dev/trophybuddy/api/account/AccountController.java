@@ -52,15 +52,26 @@ class AccountController {
 		return connections.unlink(principal.getName());
 	}
 
+	/**
+	 * Keep older clients working during rollout; visibility now follows the verified
+	 * connection.
+	 */
+	@Deprecated
 	@PostMapping("/psn/public-profile")
-	PsnConnections.Account publicProfile(Principal principal, @RequestBody PublicProfile body) {
+	PsnConnections.Account legacyPublicProfile(Principal principal, @RequestBody PublicProfile body) {
 		if (body.published() == null) {
 			throw new ApiFailure("invalid_request", 422);
 		}
-		return connections.setPublicProfile(principal.getName(), body.published());
+		connections.requireLink(principal.getName());
+		return connections.account(principal.getName());
 	}
 
 	record PublicProfile(Boolean published) {
+	}
+
+	@PostMapping("/psn/profile-settings")
+	PsnConnections.Account customize(Principal principal, @RequestBody PsnConnections.Appearance body) {
+		return connections.customize(principal.getName(), body);
 	}
 
 	record DisplayName(String displayName) {

@@ -60,8 +60,11 @@ On Windows, use `.\mvnw.cmd spring-boot:run`. Open [Swagger UI](http://localhost
 | `POST /api/v1/account/psn/code` | Issue a 30-minute bio code for a public PSN Online ID |
 | `POST /api/v1/account/psn/verify` | Compare the server-stored code with the PSN bio and link the account; no request body is required |
 | `POST /api/v1/account/psn/unlink` | Disconnect the PSN account and remove its private library snapshot |
-| `POST /api/v1/account/psn/public-profile` | Publish or hide a verified and synchronized PSN profile |
-| `GET /api/v1/profiles/{handle}` | Read a published profile and its per-game progress without signing in |
+| `POST /api/v1/account/psn/public-profile` | Deprecated compatibility endpoint; returns the current automatic profile state without changing visibility |
+| `POST /api/v1/account/psn/profile-settings` | Save the verified player's public address, optional full name and HTTPS artwork URLs |
+| `GET /api/v1/profiles/{profileId}/games/{gameId}` | Read stored public trophy groups and progress with unearned secrets concealed |
+| `GET /api/v1/profiles/{profileId}/games/{gameId}/trophies/{trophyId}` | Explicitly reveal one stored trophy for a currently connected profile |
+| `GET /api/v1/profiles/{profileId}` | Read a connected public profile and its per-game progress without signing in |
 | `POST /api/v1/library/sync` | Import games for the signed-in user's verified PSN connection |
 | `POST /api/v1/library/games/{game_id}` | Read trophy progress, catalogue data, and available guides |
 | `GET /api/v1/catalog` | Look up game metadata with a Firebase ID token |
@@ -117,3 +120,11 @@ To publish the pilot from a deployed container, run `java -jar /app/trophy-buddy
 The import reports how many trophies in each edition have a stored global rate. PSN may only return these rates for a profile that has synced the exact edition. To fill a gap, reimport with `--trophybuddy.public-games-slug=<edition-slug>` and `--trophybuddy.public-games-rate-profile=<public-online-id>` using a profile that has played it. The import stores the global rates alongside the trophy definitions and discards individual earnings.
 
 When a checkpoint covers specific trophies, add their PlayStation IDs in `trophyIds` so the reader can show the official names and grades for that edition. For checkpoints with spoiler details, those references appear with the revealed content. Use `firstPlaythroughNote` when a guide should suggest experiencing the story at the player's own pace. The note is independent of the route estimates.
+
+## Public profile presentation
+
+Apply Flyway migrations through `V9__automatic_public_profiles.sql` before deploying the frontend profile editor. Profiles become public automatically after PSN verification, before the first library import. Existing verified connections receive a public address during migration. The default URL uses the Online ID, with a safe fallback for reserved addresses and an allocated suffix when already taken; custom identifiers use 3–32 ASCII letters, digits, hyphens or underscores, begin with a letter, and cannot collide with reserved application routes or another profile. Unlinking PSN removes public access. During rollout, the legacy visibility endpoint accepts older clients but cannot hide or publish a profile; remove it once the frontend stops sending visibility changes. Changing the address immediately withdraws the previous URL.
+
+The optional full name is separate from the private account display name and is disclosed only when explicitly saved. Empty avatar settings fall back to the imported PSN avatar. Image settings accept HTTPS URLs; the API stores them without fetching remote content. Direct file uploads and subscription enforcement remain future work.
+
+Public reads never call PSN or IGDB. Trophy showcases contain only stored earned observations for the currently linked account and games; they are not a complete ranking when detailed imports are partial. Game dialogs use stored trophy definitions and progress. Missing details return `trophyStatus: unavailable` instead of starting an import. Every public route checks the current verified connection, and responses omit Firebase UIDs and Sony account IDs. Unearned hidden trophy names, descriptions and images are returned only by the explicit individual reveal route.

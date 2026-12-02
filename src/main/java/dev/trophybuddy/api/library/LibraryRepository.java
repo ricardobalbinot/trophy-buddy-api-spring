@@ -43,7 +43,7 @@ class LibraryRepository {
 		return find("l.uid", uid, order, direction);
 	}
 
-	LibrarySnapshot findPublished(String slug) {
+	LibrarySnapshot findPublicLibrary(String slug) {
 		return find("c.public_slug", slug, Order.last_played_at, Direction.desc);
 	}
 
