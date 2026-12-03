@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Component;
@@ -353,18 +354,26 @@ public class PsnClient {
 		}
 	}
 
-	private static String avatar(JsonNode profile) {
+	/**
+	 * Prefer the largest valid provider avatar; unknown sizes remain a fallback without
+	 * guessing CDN URLs.
+	 */
+	static String avatar(JsonNode profile) {
+		String selected = null;
+		int selectedSize = Integer.MIN_VALUE;
 		for (var avatar : profile.path("avatars")) {
 			String url = avatar.path("url")
 				.asText("")
 				.replaceFirst("^http://static-resource\\.np\\.community\\.playstation\\.net/",
 						"https://static-resource.np.community.playstation.net/");
 			String valid = artwork(url);
-			if (valid != null) {
-				return valid;
+			int size = List.of("s", "m", "l", "xl").indexOf(avatar.path("size").asText("").toLowerCase(Locale.ROOT));
+			if (valid != null && size > selectedSize) {
+				selected = valid;
+				selectedSize = size;
 			}
 		}
-		return null;
+		return selected;
 	}
 
 	private static String artwork(String url) {
