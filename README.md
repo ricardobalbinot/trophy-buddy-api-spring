@@ -62,6 +62,7 @@ On Windows, use `.\mvnw.cmd spring-boot:run`. Open [Swagger UI](http://localhost
 | `POST /api/v1/account/psn/unlink` | Disconnect the PSN account and remove its private library snapshot |
 | `POST /api/v1/account/psn/public-profile` | Deprecated compatibility endpoint; returns the current automatic profile state without changing visibility |
 | `POST /api/v1/account/psn/profile-settings` | Save the verified player's public address, optional full name and HTTPS artwork URLs |
+| `GET /api/v1/search?query=...` | Public autocomplete: games by title, or verified player profiles when the query starts with `@` |
 | `GET /api/v1/profiles/{profileId}/games/{gameId}` | Read stored public trophy groups and progress with unearned secrets concealed |
 | `GET /api/v1/profiles/{profileId}/games/{gameId}/trophies/{trophyId}` | Explicitly reveal one stored trophy for a currently connected profile |
 | `GET /api/v1/profiles/{profileId}` | Read a connected public profile and its per-game progress without signing in |
@@ -128,3 +129,11 @@ Apply Flyway migrations through `V9__automatic_public_profiles.sql` before deplo
 The optional full name is separate from the private account display name and is disclosed only when explicitly saved. Empty avatar settings fall back to the imported PSN avatar. Image settings accept HTTPS URLs; the API stores them without fetching remote content. Direct file uploads and subscription enforcement remain future work.
 
 Public reads never call PSN or IGDB. Trophy showcases contain only stored earned observations for the currently linked account and games; they are not a complete ranking when detailed imports are partial. Game dialogs use stored trophy definitions and progress. Missing details return `trophyStatus: unavailable` instead of starting an import. Every public route checks the current verified connection, and responses omit Firebase UIDs and Sony account IDs. Unearned hidden trophy names, descriptions and images are returned only by the explicit individual reveal route.
+
+## Public search suggestions
+
+`GET /api/v1/search?query=astro` returns `{ "type": "games", "items": [...] }`, using the catalogue card fields (`slug`, `title`, `platform`, `coverUrl`, `hasGuide`). A leading `@`, as in `query=@player`, returns `{ "type": "profiles", "items": [...] }` with only `profileId`, `onlineId` and `avatarUrl`. Send the query through a URL encoder; the `@` prefix selects the search domain rather than combining both result types.
+
+Both modes require at least two characters after trimming and removing the optional prefix, and return at most six matches. Exact matches rank before prefixes and substrings. Queries are case-insensitive and wildcard characters are literal. Requests over 120 characters return `invalid_search_query` (400); incomplete player identifiers return an empty profile list. Empty or one-character queries return an empty list without scanning tables.
+
+This GET endpoint is anonymous and uses only PostgreSQL snapshots. It never queries Sony or IGDB, returns no private account data, and excludes connections without a public address. Responses use `Cache-Control: no-store` so changed or unlinked profiles are not retained in shared caches. Existing catalogue/detail authentication rules are unchanged. Monitor query latency and assess PostgreSQL trigram indexes with real data volume before introducing a separate search engine.

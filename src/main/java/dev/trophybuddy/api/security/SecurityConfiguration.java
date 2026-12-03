@@ -49,7 +49,7 @@ class SecurityConfiguration {
 				.requestMatchers("/healthz", "/readyz", "/actuator/health", "/docs", "/openapi.json",
 						"/openapi.json/**", "/swagger-ui/**")
 				.permitAll()
-				.requestMatchers(HttpMethod.GET, "/api/v1/profiles/*", "/api/v1/profiles/*/games/*",
+				.requestMatchers(HttpMethod.GET, "/api/v1/search", "/api/v1/profiles/*", "/api/v1/profiles/*/games/*",
 						"/api/v1/profiles/*/games/*/trophies/*")
 				.permitAll()
 				.anyRequest()
